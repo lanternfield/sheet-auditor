@@ -17,7 +17,7 @@ To regenerate the site after editing PRIVACY.md or TERMS.md: python3 scripts/mak
 - Terms: https://lanternfield.github.io/sheet-auditor/terms.html
 - Support: https://github.com/lanternfield/sheet-auditor/issues
 
-Cost: 0 €. github.io is fine for the Marketplace listing. It would be a problem only for sensitive-scope OAuth verification, which this add-on avoids by using only non-sensitive scopes.
+Cost: 0 €. github.io is fine for the Marketplace listing. OAuth verification for the sensitive script.container.ui scope has stricter domain requirements; see docs/marketplace-review.md.
 
 ## 2. Use the local clasp: npm install, then ./node_modules/.bin/clasp login --user lanternfield (keep later commands using --user lanternfield). Enable the Apps Script API at https://script.google.com/home/usersettings. Put the project's Script ID in .clasp.json (Project Settings), and run ./node_modules/.bin/clasp push --user lanternfield from the project root (rootDir is appsscript). Or paste the three files in the editor.
 3. Link the script to a **standard** Google Cloud project: Apps Script → Project Settings → Google Cloud Platform project → Change project.
@@ -29,7 +29,7 @@ Cost: 0 €. github.io is fine for the Marketplace listing. It would be a proble
 2. APIs & Services → OAuth consent screen (Google Auth Platform → Branding / Audience):
    - App name "Sheet Auditor", user support email, developer contact email (neutral).
    - App logo, homepage, privacy and terms URLs from step 1.
-   - Audience: External. Add the scopes `.../auth/spreadsheets.currentonly` and `.../auth/script.container.ui` under Data access. Both are non-sensitive, so no OAuth verification / security assessment is expected. Do **not** add any external-request scope.
+   - Audience: External. Add the scopes `.../auth/spreadsheets.currentonly` and `.../auth/script.container.ui` under Data access. The Google Auth Platform console classifies script.container.ui as sensitive, so OAuth verification is required. See docs/marketplace-review.md. Do **not** add any external-request scope.
    - Publish the app (move from Testing to In production) so any user can authorize it.
 
 ## 4. Marketplace SDK

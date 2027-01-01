@@ -28,7 +28,7 @@ Permissions (`appsscript.json`): `spreadsheets.currentonly` (this spreadsheet on
 
 ## License check: trust-based
 
-The license key is validated by JavaScript in the sidebar (browser `fetch` to Polar), and the result is saved with `google.script.run` in `PropertiesService.getUserProperties()`. The key is re-checked every 7 days; if Polar cannot be reached, Pro keeps working for up to 14 days after the last successful check. Because the check happens on the client, a technical user could bypass it. This is accepted for a low-priced add-on, and it avoids the sensitive external-request scope and OAuth verification.
+The license key is validated by JavaScript in the sidebar (browser `fetch` to Polar), and the result is saved with `google.script.run` in `PropertiesService.getUserProperties()`. The key is re-checked every 7 days; if Polar cannot be reached, Pro keeps working for up to 14 days after the last successful check. Because the check happens on the client, a technical user could bypass it. This is accepted for a low-priced add-on, and it avoids the external-request scope.
 
 ## Project layout
 
