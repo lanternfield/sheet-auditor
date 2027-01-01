@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <style>
+    body { font-family: Arial, sans-serif; font-size: 13px; margin: 8px; color: #202124; }
+    h2 { font-size: 15px; margin: 4px 0 8px; }
+    button { cursor: pointer; padding: 4px 10px; margin: 2px 2px 2px 0; }
+    .muted { color: #5f6368; font-size: 12px; }
+    .row { margin: 6px 0; }
+    .finding { border-bottom: 1px solid #eee; padding: 5px 2px; cursor: pointer; }
+    .finding:hover { background: #f1f3f4; }
+    .kind { font-weight: bold; }
+    .formula { font-family: monospace; font-size: 11px; color: #5f6368; word-break: break-all; }
+    .pro { border: 1px solid #dadce0; border-radius: 6px; padding: 6px; margin-top: 10px; }
+    .badge { background: #fbbc04; border-radius: 4px; padding: 0 4px; font-size: 11px; }
+    input[type=text] { width: 95%; padding: 3px; }
+    .err { color: #c5221f; }
+  </style>
+</head>
+<body>
+  <h2>Sheet Auditor <span id="plan" class="badge">Free</span></h2>
+  <div class="row">
+    <label><input type="checkbox" id="allSheets"> Audit all sheets <span class="muted">(Pro)</span></label>
+  </div>
+  <div class="row">
+    <button id="run">Run audit</button>
+    <button id="export">Export report <span class="muted">(Pro)</span></button>
+  </div>
+  <div id="status" class="muted"></div>
+  <div id="filters" class="row"></div>
+  <div id="results"></div>
+
+  <div class="pro">
+    <b>Pro license</b>
+    <div id="licenseInfo" class="muted"></div>
+    <input type="text" id="key" placeholder="Paste your Polar license key">
+    <div class="row">
+      <button id="activate">Activate</button>
+      <button id="deactivate">Remove key</button>
+    </div>
+    <div id="licenseMsg" class="muted"></div>
+    <div class="muted">No key yet? <a href="https://buy.polar.sh/polar_cl_1De67VWYFhdJREEWGMOlk3Tl4F2Vxn111ALXV35oNgO" target="_blank">Get Sheet Auditor Pro</a> (15 USD, one-time payment)</div>
+  </div>
+
+  <div class="pro" id="ignoreBox">
+    <b>Ignore list</b> <span class="muted">(Pro)</span>
+    <div class="muted">Examples: Sheet1!B4 &nbsp;|&nbsp; 'My Sheet'!C2 &nbsp;|&nbsp; * | volatile</div>
+    <input type="text" id="ignoreInput" placeholder="Sheet1!B4">
+    <div class="row"><button id="addIgnore">Add</button> <button id="clearIgnore">Clear</button></div>
+    <div id="ignoreList" class="muted"></div>
+  </div>
+
+  <p class="muted">Sheet Auditor by Lanternfield. Your data never leaves this spreadsheet.</p>
+
+  <script>
+    var ORG_ID = "2459ab30-d40a-47c3-8b8d-bf02513094be";
+    var BENEFIT_ID = "404f705e-f686-41e3-ab2f-f7c79ce0eaef";
+    var VALIDATE_URL = "https://api.polar.sh/v1/customer-portal/license-keys/validate";
+    var LABELS = { error: "Formula error", hardcoded: "Hard-coded number", inconsistent: "Inconsistent formula",
+      empty_ref: "Reference to empty cell", whole_column: "Whole-column reference", volatile: "Volatile function" };
+    var state = null;
+    var lastResult = null;
+    var hiddenKinds = {};
+
+    function $(id) { return document.getElementById(id); }
+    function status(text, isError) { $("status").textContent = text; $("status").className = isError ? "err" : "muted"; }
+
+    function call(fn, arg) {
+      return new Promise(function (resolve, reject) {
+        var runner = google.script.run.withSuccessHandler(resolve).withFailureHandler(reject);
+        if (arg === undefined) runner[fn](); else runner[fn](arg);
+      });
+    }
+    function call2(fn, a, b) {
+      return new Promise(function (resolve, reject) {
+        google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[fn](a, b);
+      });
+    }
+
+    // License check runs in the browser: Polar's customer-portal endpoint allows CORS and needs no secret.
+    function validateWithPolar(key) {
+      return fetch(VALIDATE_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: key, organization_id: ORG_ID, benefit_id: BENEFIT_ID })
+      }).then(function (res) {
+        if (res.status === 404 || res.status === 422) return "invalid";
+        if (!res.ok) return "unreachable";
+        return res.json().then(function (body) {
+          body = body || {};
+          var notExpired = !body.expires_at || Date.parse(body.expires_at) > Date.now();
+          var sameOrg = !body.organization_id || body.organization_id === ORG_ID;
+          var sameBenefit = !body.benefit_id || body.benefit_id === BENEFIT_ID;
+          return body.status === "granted" && notExpired && sameOrg && sameBenefit ? "valid" : "invalid";
+        });
+      }).catch(function () { return "unreachable"; });
+    }
+
+    function renderState() {
+      $("plan").textContent = state.pro ? "Pro" : "Free";
+      $("allSheets").disabled = !state.pro;
+      if (!state.pro) $("allSheets").checked = false;
+      $("export").disabled = !state.pro;
+      $("ignoreInput").disabled = !state.pro;
+      $("addIgnore").disabled = !state.pro;
+      $("licenseInfo").textContent = state.hasKey
+        ? (state.pro ? "License active." : "License expired or could not be re-checked for 14 days.")
+        : "Free plan: active sheet, up to 200 findings.";
+      $("ignoreList").textContent = state.ignore.length ? "Ignored: " + state.ignore.join(", ") : "Nothing ignored.";
+    }
+
+    function loadState() {
+      return call("getState").then(function (s) {
+        state = s;
+        renderState();
+        if (s.hasKey && s.needsRevalidation) {
+          return validateWithPolar(s.key).then(function (result) {
+            return call("revalidateStored", result);
+          }).then(function (s2) { state = s2; renderState(); });
+        }
+      }).catch(function (e) { status(String(e.message || e), true); });
+    }
+
+    function renderResults() {
+      var box = $("results");
+      box.innerHTML = "";
+      $("filters").innerHTML = "";
+      if (!lastResult) return;
+      var counts = {};
+      lastResult.findings.forEach(function (f) { counts[f.kind] = (counts[f.kind] || 0) + 1; });
+      Object.keys(LABELS).forEach(function (k) {
+        if (!counts[k]) return;
+        var label = document.createElement("label");
+        label.style.marginRight = "6px";
+        var cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = !hiddenKinds[k];
+        cb.onchange = function () { hiddenKinds[k] = !cb.checked; renderResults(); };
+        label.appendChild(cb);
+        label.appendChild(document.createTextNode(" " + LABELS[k] + " (" + counts[k] + ")"));
+        $("filters").appendChild(label);
+      });
+      lastResult.findings.forEach(function (f) {
+        if (hiddenKinds[f.kind]) return;
+        var div = document.createElement("div");
+        div.className = "finding";
+        var title = document.createElement("div");
+        title.innerHTML = "<span class='kind'></span> ";
+        title.querySelector(".kind").textContent = f.sheet + "!" + f.a1 + " · " + LABELS[f.kind];
+        var msg = document.createElement("div");
+        msg.textContent = f.message;
+        var formula = document.createElement("div");
+        formula.className = "formula";
+        formula.textContent = f.formula;
+        div.appendChild(title); div.appendChild(msg); div.appendChild(formula);
+        div.onclick = function () { call2("selectCell", f.sheet, f.a1).catch(function (e) { status(String(e.message || e), true); }); };
+        box.appendChild(div);
+      });
+    }
+
+    $("run").onclick = function () {
+      status("Auditing…");
+      call("runAudit", { allSheets: $("allSheets").checked }).then(function (r) {
+        lastResult = r;
+        var text = r.findings.length + " finding(s) in " + r.scope + ".";
+        if (r.truncated) text += " Showing the first " + r.findings.length + " of " + r.total + ". Pro removes the limit.";
+        if (!r.findings.length) text = "No problems found in " + r.scope + ".";
+        status(text);
+        renderResults();
+      }).catch(function (e) { status(String(e.message || e), true); });
+    };
+
+    $("export").onclick = function () {
+      call("exportReport").then(function (r) { status("Report written to sheet '" + r.name + "' (" + r.count + " findings)."); })
+        .catch(function (e) { status(String(e.message || e), true); });
+    };
+
+    $("activate").onclick = function () {
+      var key = $("key").value.trim();
+      if (!key) { $("licenseMsg").textContent = "Paste a license key first."; return; }
+      $("licenseMsg").textContent = "Checking…";
+      validateWithPolar(key).then(function (result) {
+        return call2("saveLicenseResult", key, result).then(function (s) {
+          state = s; renderState();
+          $("licenseMsg").textContent = result === "valid" ? "Pro activated. Thank you!"
+            : result === "invalid" ? "This key is not valid." : "Could not reach Polar. Try again later.";
+        });
+      }).catch(function (e) { $("licenseMsg").textContent = String(e.message || e); });
+    };
+
+    $("deactivate").onclick = function () {
+      call("removeLicense").then(function (s) { state = s; renderState(); $("key").value = ""; $("licenseMsg").textContent = "Key removed."; });
+    };
+
+    $("addIgnore").onclick = function () {
+      call("addIgnoreRule", $("ignoreInput").value).then(function (s) { state = s; renderState(); $("ignoreInput").value = ""; })
+        .catch(function (e) { status(String(e.message || e), true); });
+    };
+    $("clearIgnore").onclick = function () {
+      call("clearIgnoreRules").then(function (s) { state = s; renderState(); });
+    };
+
+    loadState();
+  </script>
+</body>
+</html>

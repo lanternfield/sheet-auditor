@@ -1,0 +1,21 @@
+{
+  "name": "sheet-auditor",
+  "version": "0.1.0",
+  "description": "Freemium Google Sheets editor add-on that audits formulas.",
+  "author": "Lanternfield",
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "vitest run",
+    "check": "npm test && npm run build"
+  },
+  "devDependencies": {
+    "@google/clasp": "^3.4.1",
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.6.0",
+    "vitest": "^3.0.0"
+  }
+}
